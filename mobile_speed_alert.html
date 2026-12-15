@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ku">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI Speed Alert</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#141f32;--green:#39d98a;--yellow:#ffc857;--red:#ff5964}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fb;font:16px system-ui,"Noto Sans Arabic",sans-serif}
+header{padding:18px 16px 10px;background:#101a2b}h1{font-size:22px;margin:0}header p{color:#aab8ce;margin:5px 0 0;font-size:13px}
+main{max-width:720px;margin:auto;padding:12px;display:grid;gap:12px}.panel{background:var(--panel);border:1px solid #25344d;border-radius:16px;padding:14px}
+.camera{position:relative;background:#05080d;overflow:hidden;border-radius:14px;min-height:230px;display:grid;place-items:center}
+video{width:100%;height:270px;object-fit:cover;display:none}.camera.active video{display:block}.overlay{position:absolute;inset:0;pointer-events:none}
+.tag{position:absolute;top:10px;left:10px;background:#0009;padding:7px 10px;border-radius:9px;font-size:12px}
+.speed{font-size:52px;font-weight:800;line-height:1.1;text-align:center}.unit{font-size:15px;color:#aab8ce}.metric{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.small{font-size:12px;color:#aab8ce}.value{font-size:22px;font-weight:700;margin-top:3px}
+button{border:0;border-radius:12px;padding:13px 14px;font-weight:700;font-size:15px;background:var(--green);color:#062015;cursor:pointer}button.secondary{background:#26364e;color:#eef4ff}button.warn{background:var(--yellow);color:#281b00}.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input{width:100%;background:#0b1423;border:1px solid #33445f;border-radius:10px;color:white;padding:11px;font-size:16px}
+.note{font-size:12px;line-height:1.55;color:#aab8ce}.status{font-weight:700;color:var(--green)}#log{max-height:180px;overflow:auto;font-size:13px}#log div{padding:7px;border-bottom:1px solid #28364b}
+</style>
+</head>
+<body>
+<header><h1>🚘 AI Speed Alert</h1><p>یارمەدەری کامێرا و GPS ـی ئۆتۆمبێل</p></header>
+<main>
+<section class="panel">
+<div class="camera" id="camera">
+<div id="placeholder" style="text-align:center;padding:22px;color:#aab8ce">📷<br>کامێرا چالاک بکە<br><span class="small">مۆبایلەکە بە ستاندی جێگیر ببەستە</span></div>
+<video id="video" autoplay muted playsinline></video><canvas class="overlay" id="overlay"></canvas>
+<div class="tag" id="camTag">CAMERA OFF</div>
+</div>
+<div style="height:12px"></div>
+<div class="actions"><button id="start">چالاککردنی کامێرا + GPS</button><button class="secondary" id="stop">وەستاندن</button></div>
+</section>
+<section class="panel">
+<div class="metric"><div><div class="small">خێرایی GPS ـی ئەم ئۆتۆمبێلە</div><div class="speed"><span id="speed">--</span> <span class="unit">km/h</span></div></div>
+<div style="text-align:right"><div class="small">سنووری خێرایی (دانراو)</div><div class="value"><span id="limitLabel">50</span> km/h</div></div></div>
+<div style="height:10px"></div><label class="small" for="limit">سنووری ئاگادارکردنەوە بە km/h (تا گەیشتن بە API ـی نەخشە)</label><input id="limit" type="number" min="10" max="200" value="50">
+</section>
+<section class="panel grid">
+<div><div class="small">GPS</div><div class="value" id="gpsState">چاوەڕوان</div></div>
+<div><div class="small">ئاگادارکردنەوە</div><div class="value" id="alertState">ئامادە</div></div>
+<div><div class="small">Latitude</div><div class="value" id="lat">--</div></div>
+<div><div class="small">Longitude</div><div class="value" id="lon">--</div></div>
+</section>
+<section class="panel"><div class="metric"><strong>تۆماری ئاگادارکردنەوەکان</strong><button class="secondary" id="clear">پاککردنەوە</button></div><div id="log"><div>هێشتا هیچ ئاگادارکردنەوەیەک نییە.</div></div></section>
+<section class="panel note"><b>تێبینی و سنوور:</b> ئەم وەشانە کامێرا و GPS چالاک دەکات و خێرایی GPS ـی ئۆتۆمبێلەکەت دەخوێنێتەوە، و ئاگادارکردنەوەی دەنگی لە سنووری دانراو دەدات. لەم پڕۆتۆتایپەدا ناسینەوەی خێرایی ئۆتۆمبێلەکانی تر بە کامێرا و دیاریکردنی خۆکاری سنووری شەقام بە نەخشە هێشتا جێبەجێ نەکراوە؛ پێویستی بە مۆدێلی بینینی کۆمپیوتەری، کالیبرەکردنی کامێرا و خزمەتگوزاری نەخشە هەیە. خەمڵاندنی کامێرا نابێت وەک راداری یاسایی بەکاربهێنرێت. تەنها لە کاتی وەستان یان بە یارمەتی شۆفێری تر ڕێکخستن بکە.
+</section>
+</main>
+<script>
+const video=document.getElementById('video'),camera=document.getElementById('camera'),placeholder=document.getElementById('placeholder');
+let stream=null,watch=null,lastAlert=0;
+const limitInput=document.getElementById('limit');
+limitInput.addEventListener('input',()=>document.getElementById('limitLabel').textContent=limitInput.value||'--');
+function say(text){try{let u=new SpeechSynthesisUtterance(text);u.lang='ku';speechSynthesis.speak(u)}catch(e){}}
+function log(text){let box=document.getElementById('log');if(box.children.length===1&&box.textContent.includes('هێشتا'))box.innerHTML='';let row=document.createElement('div');row.textContent=new Date().toLocaleTimeString()+' — '+text;box.prepend(row)}
+document.getElementById('start').onclick=async()=>{
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  video.srcObject=stream;camera.classList.add('active');placeholder.style.display='none';document.getElementById('camTag').textContent='CAMERA ON';
+ }catch(e){alert('کامێرا نەکراوە. لە ڕێکخستنەکانی وێبگەڕ ڕێگە بە کامێرا بدە. '+e.message)}
+ if(!('geolocation'in navigator)){document.getElementById('gpsState').textContent='GPS بەردەست نییە';return}
+ watch=navigator.geolocation.watchPosition(pos=>{
+  let coords=pos.coords,s=coords.speed;
+  document.getElementById('gpsState').textContent='چالاک';
+  document.getElementById('lat').textContent=coords.latitude.toFixed(5);
+  document.getElementById('lon').textContent=coords.longitude.toFixed(5);
+  let kmh=(s==null||!isFinite(s))?null:s*3.6;
+  document.getElementById('speed').textContent=kmh==null?'--':Math.round(kmh);
+  let lim=Number(limitInput.value);
+  if(kmh!=null&&lim>0&&kmh>lim&&Date.now()-lastAlert>15000){
+   lastAlert=Date.now();document.getElementById('alertState').textContent='خێرایی لە سنوور زیاترە';document.getElementById('alertState').style.color='var(--red)';
+   log('خێرایی GPS '+Math.round(kmh)+' km/h — سنوور '+lim+' km/h');
+   say('ئاگاداربە، خێرایی ئۆتۆمبێلەکەت لە سنوور زیاترە');
+   try{if(navigator.vibrate)navigator.vibrate([250,150,250])}catch(e){}
+  }else if(kmh!=null){document.getElementById('alertState').textContent='ئاسایی';document.getElementById('alertState').style.color='var(--green)'}
+ },err=>{document.getElementById('gpsState').textContent='GPS ڕێگەپێدراو نییە';},{enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+};
+document.getElementById('stop').onclick=()=>{if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;camera.classList.remove('active');placeholder.style.display='block';document.getElementById('camTag').textContent='CAMERA OFF';document.getElementById('gpsState').textContent='وەستاو'};
+document.getElementById('clear').onclick=()=>document.getElementById('log').innerHTML='<div>هێشتا هیچ ئاگادارکردنەوەیەک نییە.</div>';
+</script>
+</body></html>
